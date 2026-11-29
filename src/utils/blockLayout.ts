@@ -117,7 +117,10 @@ export interface MouthInfo {
   x: number;
   y: number;
   h: number;
-  /** Top of the divider bar above the mouth (every mouth but the block's first command parameter has one), or null. */
+  /**
+   * Top of the divider bar above the mouth, or null: every mouth but the block's first command parameter has one, and an
+   * optional mouth always (for its name and its `×`).
+   */
   dividerY: number | null;
   /** Whether the parameter is optional: an open optional mouth can be closed again (its `×`). */
   optional: boolean;
@@ -371,7 +374,8 @@ export function getChainHeight(firstId: string, allBlocks: Map<string, PlacedBlo
 /**
  * The open mouths of a C-block in parameter order, relative to the block; an optional mouth that isn't open is a chip
  * (`getMouthChips`) instead. Empty for other blocks. Every mouth but the block's first command parameter has a divider
- * bar with its name, also when the first is a chip: it is filled from a section of its own in a script.
+ * bar with its name, also when the first is a chip: it is filled from a section of its own in a script. An optional
+ * mouth has one even when it's the first, for its name and the `×` that closes it.
  */
 export function getMouthPositions(
   def: BlockDefinition,
@@ -384,7 +388,7 @@ export function getMouthPositions(
   def.params.forEach((param, index) => {
     if (!isCommandParam(def, param) || isMouthCollapsed(def, param, paramSlots?.[index])) return;
     let dividerY: number | null = null;
-    if (index !== firstIndex) {
+    if (index !== firstIndex || param.optional) {
       dividerY = y;
       y += MOUTH_DIVIDER_H;
     }
@@ -412,7 +416,10 @@ export function getMouthDropTargets(
   ];
 }
 
-/** Where the `×` that closes an open optional mouth goes, relative to the block: the right of its divider bar. */
+/**
+ * Where the `×` that closes an open optional mouth goes, relative to the block: the right of its divider bar, which an
+ * optional mouth always has.
+ */
 export function getMouthCloseButton(mouth: MouthInfo, blockW: number): { x: number; y: number } {
   const top = mouth.dividerY ?? mouth.y - MOUTH_DIVIDER_H;
   return { x: blockW - MOUTH_CLOSE_W / 2 - 4, y: top + MOUTH_DIVIDER_H / 2 };
