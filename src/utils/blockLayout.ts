@@ -18,6 +18,13 @@ export const MOUTH_MIN_H = 24;
 export const MOUTH_DIVIDER_H = 24;
 /** Height of the bar under the last mouth. */
 export const MOUTH_FOOTER_H = 16;
+/** Height of that bar when it carries the chips of optional mouths that aren't open. */
+export const MOUTH_FOOTER_CHIPS_H = 26;
+/** Left edge of the first mouth chip on the bottom bar, and the space between chips side by side. */
+const MOUTH_CHIP_X0 = 11;
+const MOUTH_CHIP_GAP = 6;
+/** Room on a divider bar for the `×` that closes an optional mouth. */
+const MOUTH_CLOSE_W = 16;
 
 /** Height of each scope-output pill rendered in the event block's variable panel. */
 export const OUTPUT_PILL_H = 20;
@@ -110,8 +117,80 @@ export interface MouthInfo {
   x: number;
   y: number;
   h: number;
-  /** Top of the divider bar above the mouth (every mouth after the first has one), or null. */
+  /** Top of the divider bar above the mouth (every mouth but the block's first command parameter has one), or null. */
   dividerY: number | null;
+  /** Whether the parameter is optional: an open optional mouth can be closed again (its `×`). */
+  optional: boolean;
+}
+
+/**
+ * A parameter slot as the editor lays it out. `opened` is view state only, never in the canvas state or a command: an
+ * optional mouth the user opened (its chip clicked) that holds no chain yet, or no longer.
+ */
+export interface ViewSlot extends ParamSlot {
+  opened?: boolean;
+}
+
+/**
+ * Whether a parameter of the block is an optional mouth that isn't open: it holds no chain and the user hasn't opened it.
+ * It's drawn as a `+ name` chip on the block's bottom bar, not as an empty mouth; an empty mouth is "not given" anyway.
+ */
+export function isMouthCollapsed(def: BlockDefinition, param: BlockParam, slot: ViewSlot | undefined): boolean {
+  return isCommandParam(def, param) && !!param.optional && !slot?.commandBlockId && !slot?.opened;
+}
+
+/** The chip of an optional mouth that isn't open, relative to the block. Clicking it opens the mouth; a command dropped on it goes in. */
+export interface MouthChip {
+  /** Index of the command parameter. */
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The blocks with the optional mouths in `open` (keys from `mouthKey`) marked as opened, for the layout: only those that
+ * hold no chain change (a mouth holding a chain is open anyway). Blocks that don't change are the same objects.
+ */
+export function withOpenedMouths(blocks: Map<string, PlacedBlock>, open: ReadonlySet<string>): Map<string, PlacedBlock> {
+  if (open.size === 0) return blocks;
+  let view: Map<string, PlacedBlock> | null = null;
+  for (const key of open) {
+    const [id, index] = parseMouthKey(key);
+    const block = (view ?? blocks).get(id);
+    const slot = block?.paramSlots[index];
+    if (!block || !slot || slot.commandBlockId) continue;
+    view ??= new Map(blocks);
+    const paramSlots: ViewSlot[] = block.paramSlots.map((s, i) => i === index ? { ...s, opened: true } : s);
+    view.set(id, { ...block, paramSlots });
+  }
+  return view ?? blocks;
+}
+
+/** The key of a block's mouth in the set of mouths opened in the view. */
+export function mouthKey(blockId: string, index: number): string {
+  return `${blockId}#${index}`;
+}
+
+function parseMouthKey(key: string): [string, number] {
+  const at = key.lastIndexOf('#');
+  return [key.slice(0, at), Number(key.slice(at + 1))];
+}
+
+/** The keys of the optional mouths that hold a chain: they stay open in the view when their chain is taken out. */
+export function optionalMouthsHoldingChains(blocks: Map<string, PlacedBlock>): string[] {
+  const keys: string[] = [];
+  blocks.forEach(block => {
+    const def = tryGetDefinition(block.definitionId);
+    if (!def) return;
+    def.params.forEach((param, index) => {
+      if (isCommandParam(def, param) && param.optional && block.paramSlots[index]?.commandBlockId)
+        keys.push(mouthKey(block.instanceId, index));
+    });
+  });
+  return keys;
 }
 
 /** Width occupied by a single slot — uses embedded block width when present, a chip's when not added. */
@@ -194,10 +273,17 @@ export function getBlockWidth(
     const last = pills[pills.length - 1];
     w = Math.max(w, last.x + last.w + RPAD);
   }
-  // Ensure C-blocks are wide enough for the names on their divider bars and empty mouths.
+  // Ensure C-blocks are wide enough for the names on their divider bars (and an optional mouth's `×`) and empty mouths,
+  // and for the chips of optional mouths that aren't open, side by side on the bottom bar.
   def.params.forEach((p) => {
-    if (isCommandParam(def, p)) w = Math.max(w, MOUTH_INDENT + LPAD + p.name.length * CHAR_W + RPAD);
+    if (isCommandParam(def, p))
+      w = Math.max(w, MOUTH_INDENT + LPAD + p.name.length * CHAR_W + RPAD + (p.optional ? MOUTH_CLOSE_W : 0));
   });
+  const chips = getMouthChips(def, paramSlots, allBlocks);
+  if (chips.length > 0) {
+    const last = chips[chips.length - 1];
+    w = Math.max(w, last.x + last.w + RPAD);
+  }
   const minW = def.blockType === 'start' ? 140 : 110;
   return Math.max(minW, w);
 }
@@ -223,12 +309,42 @@ export function getBlockHeight(
     return HAT_H + (def.provides && def.provides.length > 0 ? 8 + OUTPUT_ROW_H : 0);
   }
   if (def.blockType === 'command') {
-    const mouths = getMouthPositions(def, paramSlots, allBlocks);
-    if (mouths.length === 0) return BLOCK_H;
-    const last = mouths[mouths.length - 1];
-    return last.y + last.h + MOUTH_FOOTER_H;
+    if (!hasMouths(def)) return BLOCK_H;
+    return getMouthFooterY(def, paramSlots, allBlocks) + getMouthFooterHeight(def, paramSlots);
   }
   return QUERY_H;
+}
+
+/** Top of a C-block's bottom bar: under its last open mouth, or under the header when every mouth is a chip. */
+function getMouthFooterY(def: BlockDefinition, paramSlots?: ViewSlot[], allBlocks?: Map<string, PlacedBlock>): number {
+  const mouths = getMouthPositions(def, paramSlots, allBlocks);
+  if (mouths.length === 0) return getHeaderHeight(def);
+  const last = mouths[mouths.length - 1];
+  return last.y + last.h;
+}
+
+/** Height of a C-block's bottom bar: taller when it carries chips. */
+function getMouthFooterHeight(def: BlockDefinition, paramSlots?: ViewSlot[]): number {
+  return def.params.some((p, i) => isMouthCollapsed(def, p, paramSlots?.[i])) ? MOUTH_FOOTER_CHIPS_H : MOUTH_FOOTER_H;
+}
+
+/** The chips of a C-block's optional mouths that aren't open, side by side on its bottom bar, relative to the block. */
+export function getMouthChips(
+  def: BlockDefinition,
+  paramSlots?: ViewSlot[],
+  allBlocks?: Map<string, PlacedBlock>,
+): MouthChip[] {
+  const collapsed = def.params
+    .map((param, index) => ({ param, index }))
+    .filter(({ param, index }) => isMouthCollapsed(def, param, paramSlots?.[index]));
+  if (collapsed.length === 0) return [];
+  const y = getMouthFooterY(def, paramSlots, allBlocks) + (MOUTH_FOOTER_CHIPS_H - CHIP_H) / 2;
+  let x = MOUTH_CHIP_X0;
+  return collapsed.map(({ param, index }) => {
+    const chip = { index, name: param.name, x, y, w: getChipWidth(param.name), h: CHIP_H };
+    x += chip.w + MOUTH_CHIP_GAP;
+    return chip;
+  });
 }
 
 /** Height of a placed block, including a placeholder for a missing definition. */
@@ -252,28 +368,54 @@ export function getChainHeight(firstId: string, allBlocks: Map<string, PlacedBlo
   return h;
 }
 
-/** The mouths of a C-block in parameter order, relative to the block. Empty for other blocks. */
+/**
+ * The open mouths of a C-block in parameter order, relative to the block; an optional mouth that isn't open is a chip
+ * (`getMouthChips`) instead. Empty for other blocks. Every mouth but the block's first command parameter has a divider
+ * bar with its name, also when the first is a chip: it is filled from a section of its own in a script.
+ */
 export function getMouthPositions(
   def: BlockDefinition,
-  paramSlots?: ParamSlot[],
+  paramSlots?: ViewSlot[],
   allBlocks?: Map<string, PlacedBlock>,
 ): MouthInfo[] {
   const mouths: MouthInfo[] = [];
+  const firstIndex = def.params.findIndex(p => isCommandParam(def, p));
   let y = getHeaderHeight(def);
   def.params.forEach((param, index) => {
-    if (!isCommandParam(def, param)) return;
+    if (!isCommandParam(def, param) || isMouthCollapsed(def, param, paramSlots?.[index])) return;
     let dividerY: number | null = null;
-    if (mouths.length > 0) {
+    if (index !== firstIndex) {
       dividerY = y;
       y += MOUTH_DIVIDER_H;
     }
     const first = paramSlots?.[index]?.commandBlockId;
     const chainH = first && allBlocks ? getChainHeight(first, allBlocks) : 0;
     const h = Math.max(MOUTH_MIN_H, chainH);
-    mouths.push({ index, name: param.name, x: MOUTH_INDENT, y, h, dividerY });
+    mouths.push({ index, name: param.name, x: MOUTH_INDENT, y, h, dividerY, optional: !!param.optional });
     y += h;
   });
   return mouths;
+}
+
+/**
+ * Where a command chain can be dropped into a C-block, relative to the block: the top of each open mouth, and each
+ * mouth chip (a chain dropped there goes in the mouth and opens it). `slot` is the command parameter's index.
+ */
+export function getMouthDropTargets(
+  def: BlockDefinition,
+  paramSlots?: ViewSlot[],
+  allBlocks?: Map<string, PlacedBlock>,
+): { slot: number; x: number; y: number }[] {
+  return [
+    ...getMouthPositions(def, paramSlots, allBlocks).map(m => ({ slot: m.index, x: m.x, y: m.y })),
+    ...getMouthChips(def, paramSlots, allBlocks).map(c => ({ slot: c.index, x: c.x, y: c.y })),
+  ];
+}
+
+/** Where the `×` that closes an open optional mouth goes, relative to the block: the right of its divider bar. */
+export function getMouthCloseButton(mouth: MouthInfo, blockW: number): { x: number; y: number } {
+  const top = mouth.dividerY ?? mouth.y - MOUTH_DIVIDER_H;
+  return { x: blockW - MOUTH_CLOSE_W / 2 - 4, y: top + MOUTH_DIVIDER_H / 2 };
 }
 
 /** Socket positions relative to block (x, y). Mouths are not sockets. */

@@ -1,7 +1,31 @@
-import type { MouthInfo } from '../utils/blockLayout';
+import type { MouthChip, MouthInfo } from '../utils/blockLayout';
 import { MOUTH_DIVIDER_H, socketTitle } from '../utils/blockLayout';
 import { COMMAND_PARAM_TYPE } from '../types';
 import { useTheme } from '../ThemeContext';
+import { OptionalChip } from './OptionalChip';
+
+/**
+ * The `+ name` chips of a C-block's optional mouths that aren't open, on its bottom bar. With `onOpen` (a block on the
+ * canvas) clicking one opens its mouth; in the palette and on a drag ghost they are only a picture.
+ */
+export function MouthChips({ chips, onOpen }: { chips: MouthChip[]; onOpen?: (index: number) => void }) {
+  return (
+    <>
+      {chips.map(chip => (
+        <g
+          key={chip.index}
+          transform={`translate(${chip.x},${chip.y})`}
+          onPointerDown={onOpen ? (e) => e.stopPropagation() : undefined}
+          onClick={onOpen ? (e) => { e.stopPropagation(); onOpen(chip.index); } : undefined}
+          style={{ cursor: onOpen ? 'pointer' : undefined }}
+        >
+          <title>{`${socketTitle(chip.name, COMMAND_PARAM_TYPE)} (optional)${onOpen ? ': click to add it, or drop commands here' : ''}`}</title>
+          <OptionalChip name={chip.name} w={chip.w} h={chip.h} />
+        </g>
+      ))}
+    </>
+  );
+}
 
 /** Outline colour of an empty mouth (the same amber as other "needs attention" placeholders). */
 const EMPTY_MOUTH_STROKE = '#c08820';

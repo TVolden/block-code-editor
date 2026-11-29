@@ -18,6 +18,10 @@ interface Props {
   onSocketCancelEdit?: () => void;
   /** The `×` of an added optional parameter: leave it out again. */
   onParamRemove?: (blockId: string, slotIndex: number) => void;
+  /** The `+ name` chip of an optional mouth: open it. */
+  onMouthOpen?: (blockId: string, slotIndex: number) => void;
+  /** The `×` of an open optional mouth: close it, taking out any chain it holds. */
+  onMouthClose?: (blockId: string, slotIndex: number) => void;
   onOutputDrag: (e: React.PointerEvent, defId: string) => void;
   /** Drawn over the blocks (e.g. other users' cursors). */
   overlay?: React.ReactNode;
@@ -25,7 +29,8 @@ interface Props {
 
 const Canvas = forwardRef<SVGSVGElement, Props>(
   ({ blocks, draggingIds, provisionalIds, onBlockPointerDown, onBlockClick, onSocketClick,
-     editingSocket, onSocketInput, onSocketCommit, onSocketCancelEdit, onParamRemove, onOutputDrag, overlay }, ref) => {
+     editingSocket, onSocketInput, onSocketCommit, onSocketCancelEdit, onParamRemove, onMouthOpen, onMouthClose,
+     onOutputDrag, overlay }, ref) => {
     const theme = useTheme();
     // Only roots: each draws the blocks chained under it, embedded in its sockets and held in its mouths.
     const rootBlocks = [...blocks.values()].filter(b => !b.embeddedInBlockId && !b.parentBlockId);
@@ -60,6 +65,8 @@ const Canvas = forwardRef<SVGSVGElement, Props>(
             onSocketCommit={onSocketCommit}
             onSocketCancelEdit={onSocketCancelEdit}
             onParamRemove={onParamRemove}
+            onMouthOpen={onMouthOpen}
+            onMouthClose={onMouthClose}
             onOutputDrag={onOutputDrag}
           />
         ))}

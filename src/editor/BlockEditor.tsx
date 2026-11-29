@@ -18,7 +18,7 @@ import type {
 import { DEPENDENCY_PREFIX, dependencyPackageId, packageKey } from '../utils/packages';
 import type { CanvasState, Command, Place, RejectionCode } from '../commands/types';
 import { fragmentOf, normalizeBlock } from '../commands/apply';
-import { changeDependencies, deleteChain, moveChain, placeNewBlock, setSocketText } from '../commands/build';
+import { changeDependencies, closeMouth, deleteChain, moveChain, placeNewBlock, setSocketText } from '../commands/build';
 import type { Collaboration, CommandEnvelope, PeerPresence } from '../collaboration/types';
 import type { ActionKind, SyncState } from '../collaboration/sync';
 import {
@@ -34,15 +34,15 @@ import {
 } from '../blockRegistry';
 import type { LoadedPackage } from '../blockRegistry';
 import {
-  getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions,
-  computeLayout, isCommandParam,
+  getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions, getMouthChips,
+  getMouthDropTargets, computeLayout, isCommandParam, mouthKey, optionalMouthsHoldingChains, withOpenedMouths,
 } from '../utils/blockLayout';
 import { darkTheme, THEMES } from '../theme';
 import type { Theme, ThemeId } from '../theme';
 import { ThemeContext, useTheme } from '../ThemeContext';
 import { blockPath } from '../utils/blockShapes';
 import BlockPalette from '../components/BlockPalette';
-import { MouthDecorations } from '../components/MouthDecorations';
+import { MouthChips, MouthDecorations } from '../components/MouthDecorations';
 import Canvas from '../components/Canvas';
 import { BlockRenderer } from '../components/BlockRenderer';
 import ThemeSwitcher from '../components/ThemeSwitcher';
@@ -330,6 +330,7 @@ function DragGhost({ ghostPos, blocks }: DragGhostProps) {
         <path d={path} fill={isCommand ? theme.blockBody : def.color} stroke={isCommand ? theme.blockBorder : 'rgba(0,0,0,0.4)'} strokeWidth={1.5} />
         {isCommand && <rect x={0} y={0} width={4} height={h + 20} fill={def.color} clipPath="url(#ghost-pal-clip)" />}
         {mouths.length > 0 && <MouthDecorations mouths={mouths} w={getBlockWidth(def)} isEmpty={() => true} />}
+        <MouthChips chips={getMouthChips(def)} />
         <text x={11} y={getHeaderHeight(def) / 2 + 4} fill={isCommand ? theme.blockText : 'white'} fontSize={11} fontWeight="bold"
           fontFamily="sans-serif" style={{ userSelect: 'none' }}>
           {def.name}
@@ -554,8 +555,21 @@ export default function BlockEditor({
   // Where every block is drawn (non-root blocks are placed by the block they hang off). It depends on the definitions
   // in the registry too, which change with registryVersion (e.g. when they load after an initial state).
   // The registry is module-level, so the hooks linter can't see that registryVersion is what signals its changes.
+  // The optional mouths open in this editor's view (keys from mouthKey). Only view state: never in the canvas state or a
+  // command, so another user's canvas and a reload show an empty optional mouth as its chip. A mouth holding a chain is
+  // open anyway, and stays open when its chain is taken out, until its `×` closes it.
+  const [openMouths, setOpenMouths] = useState<ReadonlySet<string>>(() => new Set());
+  const [seenForMouths, setSeenForMouths] = useState<{ blocks: Map<string, PlacedBlock>; registryVersion: number } | null>(null);
+  if (seenForMouths?.blocks !== blocks || seenForMouths.registryVersion !== registryVersion) {
+    setSeenForMouths({ blocks, registryVersion });
+    const holding = optionalMouthsHoldingChains(blocks);
+    if (holding.some(key => !openMouths.has(key))) setOpenMouths(new Set([...openMouths, ...holding]));
+  }
+  // The blocks as they are drawn and laid out: with the opened mouths marked. Commands and saving use `blocks`.
+  const viewBlocks = useMemo(() => withOpenedMouths(blocks, openMouths), [blocks, openMouths]);
+
   // eslint-disable-next-line react-hooks/exhaustive-deps -- registryVersion signals a change of the registry
-  const layout = useMemo(() => computeLayout(blocks), [blocks, registryVersion]);
+  const layout = useMemo(() => computeLayout(viewBlocks), [viewBlocks, registryVersion]);
 
   // Keep getStateRef current so the parent can read canvas state on demand.
   useEffect(() => {
@@ -705,25 +719,26 @@ export default function BlockEditor({
       const dy = Math.abs(svgY - y);
       return dx < 40 && dy < SNAP_DISTANCE ? Math.hypot(dx, dy) : null;
     };
-    blocks.forEach((block) => {
+    viewBlocks.forEach((block) => {
       if (exclude.has(block.instanceId)) return;
       const def = tryGetDefinition(block.definitionId);
       const pos = layout.get(block.instanceId);
       if (!def || def.blockType === 'query' || !pos) return;
       if (!block.nextBlockId || block.nextBlockId === leadId) {
-        const bottom = pos.y + getBlockHeight(def, block.paramSlots, blocks);
+        const bottom = pos.y + getBlockHeight(def, block.paramSlots, viewBlocks);
         const dist = distanceTo(pos.x, bottom);
         if (dist !== null) consider({ kind: 'next', blockId: block.instanceId, snapX: pos.x, snapY: bottom, dist });
       }
-      for (const mouth of getMouthPositions(def, block.paramSlots, blocks)) {
-        const x = pos.x + mouth.x;
-        const y = pos.y + mouth.y;
+      // The top of each open mouth, and each optional mouth's chip (dropping there opens it)
+      for (const target of getMouthDropTargets(def, block.paramSlots, viewBlocks)) {
+        const x = pos.x + target.x;
+        const y = pos.y + target.y;
         const dist = distanceTo(x, y);
-        if (dist !== null) consider({ kind: 'mouth', blockId: block.instanceId, slotIndex: mouth.index, snapX: x, snapY: y, dist });
+        if (dist !== null) consider({ kind: 'mouth', blockId: block.instanceId, slotIndex: target.slot, snapX: x, snapY: y, dist });
       }
     });
     return best;
-  }, [blocks, layout]);
+  }, [viewBlocks, layout]);
 
   /** Where a query dropped with its top-left at (svgX, svgY) fits a socket; the socket the dragged query (`leadId`) is in counts as free. */
   const findSocketSnap = useCallback((svgX: number, svgY: number, defId: string, leadId: string | null, exclude: Set<string>): SockResult | null => {
@@ -731,12 +746,12 @@ export default function BlockEditor({
     if (!draggedDef || draggedDef.blockType !== 'query') return null;
     const SNAP_DISTANCE = 20;
     let best: SockResult | null = null;
-    blocks.forEach((block) => {
+    viewBlocks.forEach((block) => {
       if (exclude.has(block.instanceId)) return;
       const blockDef = tryGetDefinition(block.definitionId);
       const pos      = layout.get(block.instanceId);
       if (!blockDef || !pos) return;
-      const sockets  = getSocketPositions(blockDef, block.paramSlots, blocks);
+      const sockets  = getSocketPositions(blockDef, block.paramSlots, viewBlocks);
       sockets.forEach((socket) => {
         if (!fitsSocket(draggedDef, socket.type)) return;
         const occupant = block.paramSlots[socket.index]?.queryBlockId;
@@ -753,7 +768,7 @@ export default function BlockEditor({
       });
     });
     return best;
-  }, [blocks, layout]);
+  }, [viewBlocks, layout]);
 
   // ── Interaction handlers ─────────────────────────────────────────────────────
 
@@ -819,6 +834,31 @@ export default function BlockEditor({
     const pos = layout.get(blockId) ?? block;
     const right = pos.x + (def ? getBlockWidth(def, block.paramSlots, state.blocks) : 0) + 24;
     perform(moveChain(state, slot.queryBlockId, { x: right, y: pos.y }, null));
+  }, [layout, perform]);
+
+  /** The `+ name` chip of an optional mouth clicked: the mouth opens in this view, empty, ready for commands. */
+  const handleMouthOpen = useCallback((blockId: string, slotIndex: number) => {
+    if (dragRef.current?.moved) return;
+    setOpenMouths(prev => new Set(prev).add(mouthKey(blockId, slotIndex)));
+  }, []);
+
+  /**
+   * The `×` of an open optional mouth: it closes, and a chain it holds is taken out and put down right of the block, as if
+   * dragged out (one user action, undone like one; undoing it puts the chain back, which opens the mouth again).
+   */
+  const handleMouthClose = useCallback((blockId: string, slotIndex: number) => {
+    setOpenMouths(prev => {
+      const next = new Set(prev);
+      next.delete(mouthKey(blockId, slotIndex));
+      return next;
+    });
+    const state = stateRef.current;
+    const block = state.blocks.get(blockId);
+    if (!block) return;
+    const def = tryGetDefinition(block.definitionId);
+    const pos = layout.get(blockId) ?? block;
+    const right = pos.x + (def ? getBlockWidth(def, block.paramSlots, state.blocks) : 0) + 24;
+    perform(closeMouth(state, blockId, slotIndex, { x: right, y: pos.y }));
   }, [layout, perform]);
 
   /**
@@ -1099,7 +1139,7 @@ export default function BlockEditor({
         >
           <Canvas
             ref={canvasRef}
-            blocks={blocks}
+            blocks={viewBlocks}
             draggingIds={draggingIds}
             provisionalIds={provisionalIds}
             onBlockPointerDown={handleBlockPointerDown}
@@ -1110,8 +1150,10 @@ export default function BlockEditor({
             onSocketCommit={handleSocketCommit}
             onSocketCancelEdit={handleSocketCancelEdit}
             onParamRemove={handleParamRemove}
+            onMouthOpen={handleMouthOpen}
+            onMouthClose={handleMouthClose}
             onOutputDrag={handlePalettePointerDown}
-            overlay={peers.length > 0 ? <PeersOverlay peers={peers} blocks={blocks} layout={layout} /> : null}
+            overlay={peers.length > 0 ? <PeersOverlay peers={peers} blocks={viewBlocks} layout={layout} /> : null}
           />
           <UndoRedoBar
             canUndo={canUndoRedo(sync) && sync.undo.length > 0}
@@ -1123,7 +1165,7 @@ export default function BlockEditor({
           />
         </div>
       </div>
-      <DragGhost ghostPos={ghostPos} blocks={blocks} />
+      <DragGhost ghostPos={ghostPos} blocks={viewBlocks} />
     </div>
     </ThemeContext.Provider>
   );
