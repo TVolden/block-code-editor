@@ -86,7 +86,11 @@
     "id": "if",
     "name": "If",
     "blockType": "command",
-    "params": [{ "name": "cond", "type": "boolean" }],
+    "params": [
+      { "name": "cond", "type": "boolean" },
+      { "name": "Then", "type": "command" },
+      { "name": "Else", "type": "command", "optional": true }
+    ],
     "category": "Control",
     "color": "#FFAB19"
   },

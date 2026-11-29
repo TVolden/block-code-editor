@@ -7,7 +7,7 @@ import { invertCommand } from '../../src/commands/invert';
 import { closeMouth } from '../../src/commands/build';
 import {
   BLOCK_H, CHIP_H, MOUTH_DIVIDER_H, MOUTH_FOOTER_CHIPS_H, MOUTH_FOOTER_H, MOUTH_MIN_H,
-  getBlockHeight, getBlockWidth, getMouthChips, getMouthDropTargets, getMouthPositions, mouthKey,
+  getBlockHeight, getBlockWidth, getMouthChips, getMouthCloseButton, getMouthDropTargets, getMouthPositions, mouthKey,
   optionalMouthsHoldingChains, withOpenedMouths,
 } from '../../src/utils/blockLayout';
 import { block, comparable } from '../commands/helpers';
@@ -93,6 +93,17 @@ describe('an optional mouth that holds nothing', () => {
     const [second] = getMouthPositions(perhapsDef, slots, blocks);
     expect(second).toMatchObject({ name: 'Second', dividerY: BLOCK_H, y: BLOCK_H + MOUTH_DIVIDER_H });
     expect(getMouthChips(perhapsDef, slots, blocks).map(c => c.name)).toEqual(['First']);
+  });
+
+  it('has a divider bar for its name and its × also when it is the block\'s first mouth', () => {
+    const view = withOpenedMouths(blocksOf(block('p', { definitionId: 'Perhaps', slots: 2 })), new Set([mouthKey('p', 0)]));
+    const slots = view.get('p')!.paramSlots;
+    const [first] = getMouthPositions(perhapsDef, slots, view);
+    expect(first).toMatchObject({ name: 'First', dividerY: BLOCK_H, y: BLOCK_H + MOUTH_DIVIDER_H });
+    const w = getBlockWidth(perhapsDef, slots, view);
+    const close = getMouthCloseButton(first, w);
+    expect(close.y).toBe(BLOCK_H + MOUTH_DIVIDER_H / 2);
+    expect(close.x).toBeLessThan(w);
   });
 
   it('may all be chips: the block is then its header and the bar with the chips', () => {
