@@ -5,11 +5,11 @@ import PackagesTab from './PackagesTab';
 import type { PackagesTabProps } from './PackagesTab';
 import { blockPath, socketPath } from '../utils/blockShapes';
 import {
-  getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions, getPillPositions,
+  getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions, getMouthChips, getPillPositions,
   paramTitle, HAT_H, OUTPUT_PILL_H,
 } from '../utils/blockLayout';
 import { useTheme } from '../ThemeContext';
-import { MouthDecorations } from './MouthDecorations';
+import { MouthChips, MouthDecorations } from './MouthDecorations';
 import { SocketHint } from './SocketHint';
 import { OptionalChip } from './OptionalChip';
 
@@ -39,6 +39,7 @@ function PaletteBlock({ def, onPointerDown, isPlaced }: {
   const h     = getBlockHeight(def);
   const sockets = getSocketPositions(def);
   const mouths  = getMouthPositions(def);
+  const chips   = getMouthChips(def);
 
   const clipId     = `pal-${def.id}`;
 
@@ -61,6 +62,7 @@ function PaletteBlock({ def, onPointerDown, isPlaced }: {
           <rect x={0} y={0} width={4} height={h + 20}
             fill={def.color} clipPath={`url(#${clipId})`} />
           {mouths.length > 0 && <MouthDecorations mouths={mouths} w={w} isEmpty={() => true} />}
+          <MouthChips chips={chips} />
           <text x={11} y={getHeaderHeight(def) / 2 + 4} fill={theme.blockText} fontSize={11} fontWeight="bold" fontFamily="sans-serif"
             style={{ userSelect: 'none', pointerEvents: 'none' }}>
             {def.name}

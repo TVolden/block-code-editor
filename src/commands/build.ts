@@ -123,6 +123,15 @@ export function moveChain(state: CanvasState, leadId: string, drop: Position, pl
   return b.build();
 }
 
+/**
+ * An optional mouth closed (its `×`): the chain it holds taken out and put down at `at`, as if dragged out, so nothing is
+ * lost. Nothing when the mouth holds no chain: closing an empty mouth only changes the view.
+ */
+export function closeMouth(state: CanvasState, blockId: string, slot: number, at: Position): Command | null {
+  const head = state.blocks.get(blockId)?.paramSlots[slot]?.commandBlockId;
+  return head ? moveChain(state, head, at, null) : null;
+}
+
 /** A block (with what hangs off it) deleted. */
 export function deleteChain(state: CanvasState, leadId: string): Command | null {
   const lead = state.blocks.get(leadId);

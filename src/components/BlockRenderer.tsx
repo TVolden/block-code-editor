@@ -3,11 +3,11 @@ import type { PlacedBlock } from '../types';
 import { tryGetDefinition } from '../blockRegistry';
 import { blockPath, queryBlockPath, socketPath } from '../utils/blockShapes';
 import {
-  getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions, getPillPositions, getSocketSize,
-  paramTitle, HAT_H, OUTPUT_PILL_H, QUERY_H, MISSING_H,
+  getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions, getMouthChips, getMouthCloseButton,
+  getPillPositions, getSocketSize, paramTitle, HAT_H, OUTPUT_PILL_H, QUERY_H, MISSING_H,
 } from '../utils/blockLayout';
 import { useTheme } from '../ThemeContext';
-import { MouthDecorations } from './MouthDecorations';
+import { MouthChips, MouthDecorations } from './MouthDecorations';
 import { SocketHint } from './SocketHint';
 import { OptionalChip, RemoveParamButton } from './OptionalChip';
 
@@ -31,6 +31,10 @@ interface Props {
   onSocketInput?: (blockId: string, slotIndex: number, text: string) => void;
   /** Called when the user removes an added optional parameter (its `×`): its text is cleared, or its query detached. */
   onParamRemove?: (blockId: string, slotIndex: number) => void;
+  /** Called when the user clicks the `+ name` chip of an optional mouth: open it. */
+  onMouthOpen?: (blockId: string, slotIndex: number) => void;
+  /** Called when the user clicks the `×` of an open optional mouth: close it, taking out any chain it holds. */
+  onMouthClose?: (blockId: string, slotIndex: number) => void;
   embedded?: boolean;
 }
 
@@ -67,7 +71,7 @@ export function BlockRenderer(props: Props) {
   const {
     block, allBlocks, onPointerDown, onBlockClick, onSocketClick,
     editingSocket, onSocketCommit, onSocketCancelEdit, onOutputDrag,
-    isGhost, draggingIds, provisionalIds, onSocketInput, onParamRemove, embedded,
+    isGhost, draggingIds, provisionalIds, onSocketInput, onParamRemove, onMouthOpen, onMouthClose, embedded,
   } = props;
   const theme = useTheme();
   const def   = tryGetDefinition(block.definitionId);
@@ -95,6 +99,8 @@ export function BlockRenderer(props: Props) {
           provisionalIds={provisionalIds}
           onSocketInput={onSocketInput}
           onParamRemove={onParamRemove}
+          onMouthOpen={onMouthOpen}
+          onMouthClose={onMouthClose}
           embedded
         />
       </g>
@@ -137,6 +143,7 @@ export function BlockRenderer(props: Props) {
   const headerH = getHeaderHeight(def);
   const sockets = getSocketPositions(def, block.paramSlots, allBlocks);
   const mouths  = getMouthPositions(def, block.paramSlots, allBlocks);
+  const chips   = getMouthChips(def, block.paramSlots, allBlocks);
   // Blocks drawn by another block inherit its opacity.
   const opacity = isDragging ? 0.35 : isProvisional ? 0.6 : isGhost && !embedded ? 0.75 : 1;
 
@@ -368,6 +375,20 @@ export function BlockRenderer(props: Props) {
       )}
       {mouths.map(mouth =>
         renderChild(block.paramSlots[mouth.index]?.commandBlockId, mouth.x, mouth.y, `mouth-${mouth.index}`))}
+      {/* An open optional mouth can be closed again (not on a ghost, which is only a picture) */}
+      {!isGhost && onMouthClose && mouths.filter(m => m.optional).map(mouth => {
+        const at = getMouthCloseButton(mouth, w);
+        return (
+          <g key={`close-${mouth.index}`} transform={`translate(${at.x},${at.y})`}>
+            <RemoveParamButton w={2} title={`Leave out ${mouth.name}`}
+              onRemove={() => onMouthClose(block.instanceId, mouth.index)} />
+          </g>
+        );
+      })}
+      {/* Optional mouths that aren't open: their chips on the bottom bar */}
+      <MouthChips chips={chips}
+        onOpen={!isGhost && onMouthOpen ? (index) => onMouthOpen(block.instanceId, index) : undefined} />
+
 
       {/* The rest of the chain */}
       {renderChild(block.nextBlockId, 0, h, 'next')}
