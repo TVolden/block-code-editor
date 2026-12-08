@@ -28,6 +28,8 @@ The editor's blocks come from definitions (`BlockDefinition`, loaded from `block
 - `"optional": true` marks a parameter that may be left out. It isn't drawn as an empty socket but as a small `+ name` chip. Like an empty socket, the chip takes a dropped query or a click to type a value, which adds the parameter; its `×` (or clearing its text, or dragging its query out) leaves it out again. A parameter left out has no value in the canvas, the program tree (`empty`) or the commands: the host uses its default. Older definitions without the flag work as before, with every parameter required.
 - An optional command parameter (a mouth) that holds no chain is drawn as a `+ name` chip on the block's bottom bar instead of an empty mouth, e.g. `If(Condition, Then, Else?)` shows its `Then` mouth and a `+ Else` chip. Clicking the chip opens the mouth, empty, under a divider bar with its name; dropping commands on the chip puts them in the mouth. The `×` on an open optional mouth's divider bar closes it, and a chain it holds is put down beside the block as one undoable action. Opening a mouth is only the editor's view: an empty mouth is "not given" anyway, so it isn't in the canvas, the program tree or the commands. A mouth holding a chain is always open, also on another user's canvas or after a reload. Taking its chain out leaves it open until its `×` is clicked.
 
+A block's optional `description` is shown when hovering the block, in the palette and on the canvas, as `name: description` (just the name without one). A query in a socket shows the parameter it fills above it; a signal's value pill shows its own definition's; a start block already placed shows why it can't be used again instead.
+
 ## Developing
 
 ```

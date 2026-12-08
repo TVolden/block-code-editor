@@ -33,6 +33,8 @@ export interface BlockProvide {
 export interface BlockDefinition {
   id: string;
   name: string;
+  /** What the block stands for, shown when hovering it (in the palette and on the canvas). */
+  description?: string;
   blockType: BlockType;
   returnType?: ParamType;
   /**

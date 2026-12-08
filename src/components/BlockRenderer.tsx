@@ -4,7 +4,7 @@ import { tryGetDefinition } from '../blockRegistry';
 import { blockPath, queryBlockPath, socketPath } from '../utils/blockShapes';
 import {
   getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions, getMouthChips, getMouthCloseButton,
-  getPillPositions, getSocketSize, paramTitle, HAT_H, OUTPUT_PILL_H, QUERY_H, MISSING_H,
+  getPillPositions, getSocketSize, paramTitle, blockTitle, embeddedTitle, outOfScopeTitle, HAT_H, OUTPUT_PILL_H, QUERY_H, MISSING_H,
 } from '../utils/blockLayout';
 import { useTheme } from '../ThemeContext';
 import { MouthChips, MouthDecorations } from './MouthDecorations';
@@ -36,6 +36,8 @@ interface Props {
   /** Called when the user clicks the `×` of an open optional mouth: close it, taking out any chain it holds. */
   onMouthClose?: (blockId: string, slotIndex: number) => void;
   embedded?: boolean;
+  /** For a query in a socket: the socket's tooltip, shown above the query's own. */
+  socketTitle?: string;
 }
 
 /**
@@ -71,7 +73,7 @@ export function BlockRenderer(props: Props) {
   const {
     block, allBlocks, onPointerDown, onBlockClick, onSocketClick,
     editingSocket, onSocketCommit, onSocketCancelEdit, onOutputDrag,
-    isGhost, draggingIds, provisionalIds, onSocketInput, onParamRemove, onMouthOpen, onMouthClose, embedded,
+    isGhost, draggingIds, provisionalIds, onSocketInput, onParamRemove, onMouthOpen, onMouthClose, embedded, socketTitle,
   } = props;
   const theme = useTheme();
   const def   = tryGetDefinition(block.definitionId);
@@ -79,7 +81,7 @@ export function BlockRenderer(props: Props) {
   const isProvisional = provisionalIds?.has(block.instanceId) ?? false;
 
   /** Draws a block that hangs off this one, at (x, y) relative to it. */
-  const renderChild = (childId: string | null | undefined, x: number, y: number, key: string) => {
+  const renderChild = (childId: string | null | undefined, x: number, y: number, key: string, childSocketTitle?: string) => {
     const child = childId ? allBlocks.get(childId) : undefined;
     if (!child) return null;
     return (
@@ -102,6 +104,7 @@ export function BlockRenderer(props: Props) {
           onMouthOpen={onMouthOpen}
           onMouthClose={onMouthClose}
           embedded
+          socketTitle={childSocketTitle}
         />
       </g>
     );
@@ -177,6 +180,7 @@ export function BlockRenderer(props: Props) {
           onClick={handleClick}
           style={{ cursor: 'grab' }}
         >
+          <title>{outOfScopeTitle(def)}</title>
           <path d={qPath}
             fill="rgba(180,100,0,0.15)" stroke="#c08820"
             strokeWidth={1.5} strokeDasharray="5,3" />
@@ -207,27 +211,31 @@ export function BlockRenderer(props: Props) {
         </clipPath>
       </defs>
 
-      {/* Block body */}
-      <path d={path} fill={theme.blockBody} stroke={isProvisional ? theme.accent : theme.blockBorder} strokeWidth={1.5}
-        strokeDasharray={isProvisional ? '4,3' : undefined} />
+      {/* Block body and label, with the block's tooltip (only these: it would cover what hangs off the block). A ghost
+          is only a picture, so it has none. */}
+      <g>
+        {!isGhost && <title>{socketTitle ? embeddedTitle(socketTitle, def) : blockTitle(def)}</title>}
+        <path d={path} fill={theme.blockBody} stroke={isProvisional ? theme.accent : theme.blockBorder} strokeWidth={1.5}
+          strokeDasharray={isProvisional ? '4,3' : undefined} />
 
-      {/* Left color stripe — 4px wide, clipped to block shape */}
+        {/* Block label — centred in the header row */}
+        <text
+          x={11} y={headerH / 2 + 4}
+          fill={theme.blockText} fontSize={11} fontWeight="bold" fontFamily="sans-serif"
+          style={{ userSelect: 'none', pointerEvents: 'none' }}
+        >
+          {def.name}
+          {def.blockType === 'query' && def.returnType && (
+            <tspan fill={theme.textMuted} fontSize={9} fontWeight="normal">
+              {` [${def.returnType}]`}
+            </tspan>
+          )}
+        </text>
+      </g>
+
+      {/* Left color stripe — 4px wide, clipped to block shape; the pointer passes through to the body */}
       <rect x={0} y={0} width={4} height={h + 20}
-        fill={def.color} clipPath={`url(#${clipId})`} />
-
-      {/* Block label — centred in the header row */}
-      <text
-        x={11} y={headerH / 2 + 4}
-        fill={theme.blockText} fontSize={11} fontWeight="bold" fontFamily="sans-serif"
-        style={{ userSelect: 'none', pointerEvents: 'none' }}
-      >
-        {def.name}
-        {def.blockType === 'query' && def.returnType && (
-          <tspan fill={theme.textMuted} fontSize={9} fontWeight="normal">
-            {` [${def.returnType}]`}
-          </tspan>
-        )}
-      </text>
+        fill={def.color} clipPath={`url(#${clipId})`} style={{ pointerEvents: 'none' }} />
 
       {/* Context-variable panel — queries this event guarantees will return valid data.
           Rendered inside the extended hat block body, below a divider line.
@@ -252,6 +260,7 @@ export function BlockRenderer(props: Props) {
                   : undefined}
                 style={{ cursor: interactive ? 'grab' : 'default' }}
               >
+                {!isGhost && <title>{provDef ? blockTitle(provDef) : prov.name}</title>}
                 <rect x={0} y={0} width={pillW} height={pillH} rx={10}
                   fill={pillColor} opacity={0.82}
                   stroke="rgba(255,255,255,0.25)" strokeWidth={1} />
@@ -284,12 +293,13 @@ export function BlockRenderer(props: Props) {
               onRemove={() => onParamRemove(block.instanceId, sock.index)} />
           : null;
 
-        // An embedded query: hovering it shows the parameter it fills.
+        // An embedded query: hovering it shows the parameter it fills (with the query's own tooltip, or alone for a
+        // missing query).
         if (embBlock) {
           return (
             <g key={sock.index}>
               <title>{title}</title>
-              {renderChild(embId, sock.x, sock.y, 'query')}
+              {renderChild(embId, sock.x, sock.y, 'query', title)}
               {removeButton && <g transform={`translate(${sock.x},${sock.y})`}>{removeButton}</g>}
             </g>
           );

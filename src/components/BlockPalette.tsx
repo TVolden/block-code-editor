@@ -6,7 +6,7 @@ import type { PackagesTabProps } from './PackagesTab';
 import { blockPath, socketPath } from '../utils/blockShapes';
 import {
   getBlockWidth, getBlockHeight, getHeaderHeight, getSocketPositions, getMouthPositions, getMouthChips, getPillPositions,
-  paramTitle, HAT_H, OUTPUT_PILL_H,
+  paramTitle, blockTitle, HAT_H, OUTPUT_PILL_H,
 } from '../utils/blockLayout';
 import { useTheme } from '../ThemeContext';
 import { MouthChips, MouthDecorations } from './MouthDecorations';
@@ -58,9 +58,12 @@ function PaletteBlock({ def, onPointerDown, isPlaced }: {
           </clipPath>
         </defs>
         <g transform="translate(1, 1)">
-          <path d={path} fill={theme.blockBody} stroke={theme.blockBorder} strokeWidth={1.5} />
+          {/* The block's tooltip, except on a start block already placed: the div's title says why it can't be used. */}
+          <path d={path} fill={theme.blockBody} stroke={theme.blockBorder} strokeWidth={1.5}>
+            {!isPlaced && <title>{blockTitle(def)}</title>}
+          </path>
           <rect x={0} y={0} width={4} height={h + 20}
-            fill={def.color} clipPath={`url(#${clipId})`} />
+            fill={def.color} clipPath={`url(#${clipId})`} style={{ pointerEvents: 'none' }} />
           {mouths.length > 0 && <MouthDecorations mouths={mouths} w={w} isEmpty={() => true} />}
           <MouthChips chips={chips} />
           <text x={11} y={getHeaderHeight(def) / 2 + 4} fill={theme.blockText} fontSize={11} fontWeight="bold" fontFamily="sans-serif"
@@ -111,6 +114,7 @@ function PaletteBlock({ def, onPointerDown, isPlaced }: {
                 const pillH     = OUTPUT_PILL_H;
                 return (
                   <g key={prov.id} transform={`translate(${prov.x}, ${prov.y})`}>
+                    {!isPlaced && <title>{provDef ? blockTitle(provDef) : prov.name}</title>}
                     <rect x={0} y={0} width={pillW} height={pillH} rx={10}
                       fill={pillColor} opacity={0.82}
                       stroke="rgba(255,255,255,0.25)" strokeWidth={1} />
