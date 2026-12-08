@@ -241,6 +241,22 @@ export function paramTitle(param: BlockParam): string {
   return param.optional ? `${title} (optional)` : title;
 }
 
+/** A block's tooltip: its name and its description, or only its name when it has no description. */
+export function blockTitle(def: BlockDefinition): string {
+  const description = def.description?.trim();
+  return description ? `${def.name}: ${description}` : def.name;
+}
+
+/** A query's tooltip in a socket: the parameter it fills (the socket's tooltip), then the query's own. */
+export function embeddedTitle(socketTitle: string, def: BlockDefinition): string {
+  return `${socketTitle}\n${blockTitle(def)}`;
+}
+
+/** An out-of-scope signal value's tooltip: the block's own, and the signal (its category without the `$`) it needs. */
+export function outOfScopeTitle(def: BlockDefinition): string {
+  return `${blockTitle(def)}\nOnly available under ${def.category.slice(1)}`;
+}
+
 /** Minimum pill width based on label text only (type is implicit in the query block itself). */
 export function getPillWidth(name: string): number {
   return Math.max(72, name.length * 6 + 22);
