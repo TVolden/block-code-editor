@@ -21,7 +21,7 @@ interface Props {
   registryVersion: number;
   /** The Packages tab's contents; without it the palette has no Packages tab. */
   packages?: PackagesTabProps;
-  /** Definition IDs of start (event) blocks already placed on the canvas. */
+  /** Definition IDs of start (event) blocks already placed on the canvas that allow only one instance (isSingleInstance). */
   placedStartIds: Set<string>;
 }
 

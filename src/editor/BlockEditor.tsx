@@ -41,6 +41,7 @@ import { darkTheme, THEMES } from '../theme';
 import type { Theme, ThemeId } from '../theme';
 import { ThemeContext, useTheme } from '../ThemeContext';
 import { blockPath } from '../utils/blockShapes';
+import { isSingleInstance } from '../utils/startBlocks';
 import BlockPalette from '../components/BlockPalette';
 import { MouthChips, MouthDecorations } from '../components/MouthDecorations';
 import Canvas from '../components/Canvas';
@@ -534,13 +535,13 @@ export default function BlockEditor({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [undo, redo, editorId]);
-  // Which "start" block definition IDs are already placed on the canvas.
-  // Used to enforce one-instance-per-event-type.
+  // Which "start" block definition IDs are already placed on the canvas and allow only one instance (those without
+  // parameters: isSingleInstance). Used to enforce one instance per event type.
   const placedStartIds = useMemo(() => {
     const ids = new Set<string>();
     for (const block of blocks.values()) {
       const def = tryGetDefinition(block.definitionId);
-      if (def?.blockType === 'start') ids.add(block.definitionId);
+      if (def && isSingleInstance(def)) ids.add(block.definitionId);
     }
     return ids;
   }, [blocks]);
@@ -1001,8 +1002,8 @@ export default function BlockEditor({
         if (e.clientX < canvasRect.left || e.clientX > canvasRect.right ||
             e.clientY < canvasRect.top  || e.clientY > canvasRect.bottom) return;
 
-        // Enforce one instance per event (start) block.
-        if (def.blockType === 'start') {
+        // Enforce one instance per event (start) block without parameters.
+        if (isSingleInstance(def)) {
           const alreadyPlaced = [...state.blocks.values()].some(block => block.definitionId === drag.defId);
           if (alreadyPlaced) return;
         }
